@@ -12,7 +12,7 @@ class SimpleNotif {
     // Initialize with proper settings
     const AndroidInitializationSettings initializationSettingsAndroid =
         AndroidInitializationSettings('@mipmap/ic_launcher');
-    
+
     const InitializationSettings initializationSettings =
         InitializationSettings(
       android: initializationSettingsAndroid,
@@ -26,18 +26,21 @@ class SimpleNotif {
     );
 
     // Request permission explicitly for Android 13+
-    final AndroidFlutterLocalNotificationsPlugin? androidPlugin = 
+    final AndroidFlutterLocalNotificationsPlugin? androidPlugin =
         _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
 
     if (androidPlugin != null) {
       // Request notification permission
-      final bool? granted = await androidPlugin.requestNotificationsPermission();
+      final bool? granted =
+          await androidPlugin.requestNotificationsPermission();
       print('🔔 Notification permission granted: ${granted ?? false}');
 
       // Request exact alarm permission for Android 12+ (critical for scheduled notifications)
-      final bool? exactAlarmPermission = await androidPlugin.requestExactAlarmsPermission();
-      print('⏰ Exact alarm permission granted: ${exactAlarmPermission ?? false}');
+      final bool? exactAlarmPermission =
+          await androidPlugin.requestExactAlarmsPermission();
+      print(
+          '⏰ Exact alarm permission granted: ${exactAlarmPermission ?? false}');
 
       // Create notification channels with maximum visibility settings
       final channels = [
@@ -176,7 +179,7 @@ class SimpleNotif {
       // ALSO schedule using native Android scheduler (PRIMARY METHOD - works in background!)
       try {
         final tzTime = tz.TZDateTime.from(time, tz.local);
-        
+
         // Use the exact same pattern as the working example
         await _plugin.zonedSchedule(
           id,
@@ -201,7 +204,8 @@ class SimpleNotif {
         );
         print('🔔 [Add] Native scheduled: $title at $time');
       } catch (scheduleError) {
-        print('⚠️ [Add] Native schedule failed (polling will handle): $scheduleError');
+        print(
+            '⚠️ [Add] Native schedule failed (polling will handle): $scheduleError');
       }
     } catch (e) {
       print('❌ [Add] Error: $e');

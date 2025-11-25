@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'dart:async';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -389,6 +390,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
             return 0.0;
           }
         });
+      case 'Attendance':
+        if (user == null) return Stream.value(0.0);
+        final ref = FirebaseDatabase.instance.ref('attendance/${user!.uid}');
+        return ref.onValue.map((event) {
+          if (event.snapshot.value == null) return 0.0;
+          final data = Map<String, dynamic>.from(event.snapshot.value as Map);
+          if (data.isEmpty) return 0.0;
+          int present = 0;
+          data.forEach((key, value) {
+            final record = Map<String, dynamic>.from(value as Map);
+            if (record['isPresent'] == true) present += 1;
+          });
+          final ratio = present / data.length;
+          return ratio.clamp(0.0, 1.0);
+        });
       default:
         return Stream.value(0.0);
     }
@@ -432,6 +448,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
           }
           final cgpa = totalCredits == 0 ? 0 : totalPoints / totalCredits;
           return cgpa.toStringAsFixed(1);
+        });
+      case 'Attendance':
+        if (user == null) return Stream.value('0%');
+        final ref = FirebaseDatabase.instance.ref('attendance/${user!.uid}');
+        return ref.onValue.map((event) {
+          if (event.snapshot.value == null) return '0%';
+          final data = Map<String, dynamic>.from(event.snapshot.value as Map);
+          if (data.isEmpty) return '0%';
+          int present = 0;
+          data.forEach((key, value) {
+            final record = Map<String, dynamic>.from(value as Map);
+            if (record['isPresent'] == true) present += 1;
+          });
+          final pct = (present / data.length) * 100.0;
+          return '${pct.toStringAsFixed(0)}%';
         });
       default:
         return Stream.value('0');
@@ -886,75 +917,82 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            // Icon centered at top
-            Center(
-              child: Icon(icon, color: color, size: 28),
-            ),
-            const SizedBox(height: 4),
-            // Label - bigger size
-            Text(
-              label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 4),
-            // Progress bar
-            StreamBuilder<double>(
-              stream: _getProgressStream(type),
-              builder: (context, snapshot) {
-                final progress = snapshot.data ?? 0.0;
-                return SizedBox(
-                  height: 3,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(2),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      backgroundColor: color.withOpacity(0.2),
-                      valueColor: AlwaysStoppedAnimation<Color>(color),
-                    ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final base = (constraints.maxWidth + constraints.maxHeight) / 2;
+            final iconSize = base * 0.42.clamp(0.0, 48.0); // dynamic sizing
+            final textSize = (base * 0.18).clamp(13.0, 16.0);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, color: color, size: iconSize),
+                      const SizedBox(height: 6),
+                      Text(
+                        label,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          fontSize: textSize,
+                        ),
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 6),
+                      FutureBuilder<String>(
+                        future: _getNextReminderText(type),
+                        builder: (context, snapshot) {
+                          final text = snapshot.data ?? '';
+                          if (text.isEmpty) return const SizedBox.shrink();
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: color.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              text,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: 4),
-            // Show next reminder time for relevant cards
-            FutureBuilder<String>(
-              future: _getNextReminderText(type),
-              builder: (context, snapshot) {
-                final text = snapshot.data ?? '';
-                if (text.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: color,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                );
-              },
-            ),
-          ],
+                ),
+                // Bottom thick progress bar
+                StreamBuilder<double>(
+                  stream: _getProgressStream(type),
+                  builder: (context, snapshot) {
+                    final progress = snapshot.data ?? 0.0;
+                    return SizedBox(
+                      height: 6,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          backgroundColor: color.withOpacity(0.15),
+                          valueColor: AlwaysStoppedAnimation<Color>(color),
+                          minHeight: 6,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

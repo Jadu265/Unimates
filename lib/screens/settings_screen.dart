@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/theme_provider.dart';
+import '../services/feature_flags.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -58,6 +59,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Navigator.pushNamed(context, '/notification-settings');
                 },
               ),
+              if (FeatureFlags.claudeHaikuEnabledGlobal)
+                FutureBuilder<bool>(
+                  future: FeatureFlags.isUserClaudeEnabled(),
+                  builder: (context, snap) {
+                    final enabled = snap.data == true;
+                    return SwitchListTile(
+                      title: const Text('Enable AI Assistant'),
+                      subtitle: const Text('Claude Haiku study & summary help'),
+                      value: enabled,
+                      onChanged: (v) async {
+                        await FeatureFlags.setUserClaudeEnabled(v);
+                        setState(() {});
+                      },
+                    );
+                  },
+                ),
               const Divider(),
 
               // About Section

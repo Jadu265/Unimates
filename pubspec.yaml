@@ -20,6 +20,7 @@ dependencies:
   url_launcher: ^6.0.0
   flutter_local_notifications: ^17.0.0
   timezone: ^0.9.3
+  http: ^1.2.1
   cupertino_icons: ^1.0.2
   provider: ^6.1.5+1
   fluttertoast: ^8.2.4

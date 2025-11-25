@@ -12,6 +12,7 @@ import 'config/theme_provider.dart';
 import 'services/simple_notif.dart';
 import 'services/reminder_manager.dart';
 import 'services/notification_permission.dart';
+import 'services/feature_flags.dart';
 
 // Global theme notifiers (deprecated, using ThemeProvider instead)
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.system);
@@ -49,6 +50,9 @@ Future<void> main() async {
     // Initialize simple notification service
     await SimpleNotif.init();
     SimpleNotif.startCheck();
+
+    // Load feature flags (e.g., Claude Haiku enablement)
+    await FeatureFlags.init();
 
     // Reschedule reminders on app start if user is logged in
     if (FirebaseAuth.instance.currentUser != null) {

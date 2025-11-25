@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:intl/intl.dart';
+import 'package:fl_chart/fl_chart.dart';
 import '../models/attendance.dart';
 
 class AttendanceScreen extends StatefulWidget {
@@ -17,6 +18,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   late final AttendanceService _attendanceService;
   String _selectedSemester = '1st';
   Map<String, double> _attendancePercentages = {};
+  double _overallPercentage = 0.0;
+  List<WeekAttendancePoint> _weeklyProgress = [];
+  int _todayPresent = 0;
+  int _todayTotal = 0;
+  int _streak = 0;
+  int _neededForTarget75 = 0;
+  Map<String, bool> _todayStatuses = {}; // classId -> present?
 
   @override
   void initState() {
@@ -31,8 +39,43 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   Future<void> _loadAttendancePercentages() async {
     final percentages =
         await _attendanceService.getAttendancePercentages(_selectedSemester);
+    final overall =
+        await _attendanceService.getOverallPercentage(_selectedSemester);
+    final weekly =
+        await _attendanceService.getWeeklyProgress(_selectedSemester);
+    final streak = await _attendanceService.getCurrentStreak(_selectedSemester);
+    final needed = await _attendanceService.getClassesNeededForTarget(
+        _selectedSemester, 75.0);
+    final todayStatuses = await _attendanceService.getTodayStatuses(
+        _selectedSemester, DateTime.now());
     setState(() {
       _attendancePercentages = percentages;
+      _overallPercentage = overall;
+      _weeklyProgress = weekly;
+      _streak = streak;
+      _neededForTarget75 = needed;
+      _todayStatuses = todayStatuses;
+    });
+  }
+
+  void _computeTodaySummary(Map<String, dynamic> routinesMap) {
+    final todayWeekday = DateFormat('EEEE').format(DateTime.now());
+    final semesterSchedules = routinesMap.entries
+        .where((entry) {
+          final schedule = Map<String, dynamic>.from(entry.value as Map);
+          return schedule['semester'] == _selectedSemester &&
+              schedule['day'] == todayWeekday;
+        })
+        .map((entry) => Map<String, dynamic>.from(entry.value as Map))
+        .toList();
+    _todayTotal = semesterSchedules.length;
+  }
+
+  Future<void> _loadTodayPresentCount() async {
+    final count = await _attendanceService.getPresentCountForDate(
+        _selectedSemester, DateTime.now());
+    setState(() {
+      _todayPresent = count;
     });
   }
 
@@ -103,46 +146,159 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     },
                   ),
                 ),
-                // Attendance percentages overview
-                if (_attendancePercentages.isNotEmpty)
-                  Card(
-                    margin: const EdgeInsets.all(16),
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Attendance Overview',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 16),
-                          ..._attendancePercentages.entries.map((entry) {
-                            final percentage = entry.value;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(entry.key),
-                                  ),
-                                  Text(
-                                    '${percentage.toStringAsFixed(1)}%',
-                                    style: TextStyle(
-                                      color: percentage >= 75
-                                          ? Colors.green
-                                          : Colors.red,
-                                      fontWeight: FontWeight.bold,
+                // Overview + Today + Graph
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                  child: Column(
+                    children: [
+                      if (_attendancePercentages.isNotEmpty)
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Today Summary',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Present: $_todayPresent / $_todayTotal',
+                                  style: const TextStyle(fontSize: 14),
+                                ),
+                                const SizedBox(height: 4),
+                                Text('Streak: $_streak day(s)',
+                                    style: const TextStyle(fontSize: 14)),
+                                if (_neededForTarget75 > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4.0),
+                                    child: Text(
+                                      'Need $_neededForTarget75 more consecutive class(es) to reach 75%',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.orange.shade700,
+                                      ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            );
-                          }),
-                        ],
-                      ),
-                    ),
+                                const SizedBox(height: 12),
+                                Text('Overall Semester',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                const SizedBox(height: 4),
+                                LinearProgressIndicator(
+                                  value: _overallPercentage / 100.0,
+                                  minHeight: 10,
+                                  backgroundColor: Colors.grey.shade300,
+                                  color: _overallPercentage >= 75
+                                      ? Colors.green
+                                      : Colors.orange,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '${_overallPercentage.toStringAsFixed(1)}%',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: _overallPercentage >= 75
+                                        ? Colors.green
+                                        : Colors.red,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Text('Per Subject',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                const SizedBox(height: 8),
+                                ..._attendancePercentages.entries.map((entry) {
+                                  final percentage = entry.value;
+                                  return Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: Text(entry.key)),
+                                        Text(
+                                          '${percentage.toStringAsFixed(1)}%',
+                                          style: TextStyle(
+                                            color: percentage >= 75
+                                                ? Colors.green
+                                                : Colors.red,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (_weeklyProgress.isNotEmpty)
+                        Card(
+                          margin: const EdgeInsets.only(top: 12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Semester Progress (Weekly)',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  height: 180,
+                                  child: LineChart(
+                                    LineChartData(
+                                      minY: 0,
+                                      maxY: 100,
+                                      titlesData: FlTitlesData(
+                                        leftTitles: AxisTitles(
+                                          sideTitles: SideTitles(
+                                            showTitles: true,
+                                            reservedSize: 40,
+                                            interval: 25,
+                                          ),
+                                        ),
+                                        bottomTitles: AxisTitles(
+                                          sideTitles: SideTitles(
+                                            showTitles: true,
+                                            getTitlesWidget: (value, meta) {
+                                              return Text('W${value.toInt()}');
+                                            },
+                                          ),
+                                        ),
+                                        topTitles: const AxisTitles(),
+                                        rightTitles: const AxisTitles(),
+                                      ),
+                                      gridData: FlGridData(show: true),
+                                      borderData: FlBorderData(show: true),
+                                      lineBarsData: [
+                                        LineChartBarData(
+                                          spots: _weeklyProgress
+                                              .map((p) => FlSpot(
+                                                  p.weekOfYear.toDouble(),
+                                                  p.percentage))
+                                              .toList(),
+                                          isCurved: true,
+                                          dotData: const FlDotData(show: true),
+                                          color: Colors.blue,
+                                          barWidth: 3,
+                                        )
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
                 // Class schedule with attendance marking
                 Expanded(
                   child: StreamBuilder(
@@ -159,6 +315,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
                       final routinesMap = Map<String, dynamic>.from(
                           snapshot.data!.snapshot.value as Map);
+                      _computeTodaySummary(routinesMap);
+                      _loadTodayPresentCount();
                       final semesterSchedules = routinesMap.entries
                           .where((entry) {
                             final schedule =
@@ -217,6 +375,23 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                     ],
                                   ),
                                 ),
+                                if (_todayStatuses[classId] != null)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16.0, vertical: 4),
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Chip(
+                                        label: Text(_todayStatuses[classId]!
+                                            ? 'Marked: Present'
+                                            : 'Marked: Absent'),
+                                        backgroundColor:
+                                            _todayStatuses[classId]!
+                                                ? Colors.green.shade100
+                                                : Colors.red.shade100,
+                                      ),
+                                    ),
+                                  ),
                                 // Quick attendance for past week
                                 ...List.generate(7, (i) {
                                   final date = DateTime.now()
@@ -262,9 +437,25 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
   Future<void> _markAttendance(
       String classId, String subjectName, bool isPresent) async {
+    final previousStatus = _todayStatuses[classId];
     await _attendanceService.markAttendance(
         _selectedSemester, classId, subjectName, DateTime.now(), isPresent);
-    _loadAttendancePercentages();
+    await _loadAttendancePercentages();
+    setState(() {
+      // Adjust _todayPresent count based on transition
+      if (previousStatus == null) {
+        // First time marking today
+        if (isPresent) _todayPresent += 1;
+      } else {
+        // Already marked, toggling
+        if (previousStatus == false && isPresent) {
+          _todayPresent += 1; // Absent → Present
+        } else if (previousStatus == true && !isPresent) {
+          _todayPresent -= 1; // Present → Absent
+        }
+      }
+      _todayStatuses[classId] = isPresent;
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
           content:

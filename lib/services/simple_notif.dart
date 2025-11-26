@@ -1,12 +1,14 @@
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+﻿import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:timezone/timezone.dart' as tz;
+import 'notification_permission.dart';
 
 class SimpleNotif {
   static final _plugin = FlutterLocalNotificationsPlugin();
   static Timer? _checkTimer;
+  static bool _permissionGranted = false;
 
   static Future<void> init() async {
     // Initialize with proper settings
@@ -21,7 +23,7 @@ class SimpleNotif {
     await _plugin.initialize(
       initializationSettings,
       onDidReceiveNotificationResponse: (NotificationResponse details) {
-        print('🔔 Notification tapped: ${details.payload}');
+        print(' Notification tapped: ${details.payload}');
       },
     );
 
@@ -32,15 +34,15 @@ class SimpleNotif {
 
     if (androidPlugin != null) {
       // Request notification permission
-      final bool? granted =
-          await androidPlugin.requestNotificationsPermission();
-      print('🔔 Notification permission granted: ${granted ?? false}');
+      final bool? granted = await androidPlugin.requestNotificationsPermission();
+      _permissionGranted = granted ?? false;
+      print(' Notification permission granted: ${_permissionGranted}');
 
       // Request exact alarm permission for Android 12+ (critical for scheduled notifications)
       final bool? exactAlarmPermission =
           await androidPlugin.requestExactAlarmsPermission();
       print(
-          '⏰ Exact alarm permission granted: ${exactAlarmPermission ?? false}');
+          ' Exact alarm permission granted: ${exactAlarmPermission ?? false}');
 
       // Create notification channels with maximum visibility settings
       final channels = [
@@ -84,11 +86,11 @@ class SimpleNotif {
 
       for (final channel in channels) {
         await androidPlugin.createNotificationChannel(channel);
-        print('📢 Created channel: ${channel.name}');
+        print(' Created channel: ${channel.name}');
       }
     }
 
-    print('✅ SimpleNotif initialized successfully');
+    print(' SimpleNotif initialized successfully');
   }
 
   static void startCheck() {
@@ -96,7 +98,7 @@ class SimpleNotif {
     _check();
     // Check every 5 seconds for maximum reliability (for immediate notifications)
     _checkTimer = Timer.periodic(Duration(seconds: 5), (_) => _check());
-    print('✅ SimpleNotif check timer started (5s interval)');
+    print(' SimpleNotif check timer started (5s interval)');
   }
 
   static Future<void> _check() async {
@@ -106,7 +108,7 @@ class SimpleNotif {
       final now = DateTime.now();
 
       print(
-          '⏰ [CHECK] ${now.toString().substring(11, 19)} | Scheduled: ${list.length}');
+          ' [CHECK] ${now.toString().substring(11, 19)} | Scheduled: ${list.length}');
 
       bool anyUpdated = false;
       for (int i = 0; i < list.length; i++) {
@@ -117,7 +119,7 @@ class SimpleNotif {
             .isBefore(now.add(Duration(seconds: 30))); // Show if within 30 sec
 
         if (!shown && isTimeCome) {
-          print('🔔 [SHOW] ${item['title']} at $time');
+          print(' [SHOW] ${item['title']} at $time');
           try {
             await _plugin.show(
               item['id'],
@@ -137,9 +139,9 @@ class SimpleNotif {
             item['shown'] = true;
             list[i] = jsonEncode(item);
             anyUpdated = true;
-            print('✅ [SHOWED] ${item['title']}');
+            print(' [SHOWED] ${item['title']}');
           } catch (showError) {
-            print('❌ [Show Error] ${item['title']}: $showError');
+            print(' [Show Error] ${item['title']}: $showError');
           }
         }
       }
@@ -148,7 +150,12 @@ class SimpleNotif {
         await prefs.setStringList('notif_list', list);
       }
     } catch (e) {
-      print('❌ [CHECK Error] $e');
+      print(' [CHECK Error] $e');
+      try {
+        throw e;
+      } catch (st) {
+        print(' [CHECK Stack] $st');
+      }
     }
   }
 
@@ -174,7 +181,7 @@ class SimpleNotif {
         }),
       );
       await prefs.setStringList('notif_list', list);
-      print('✅ [Add] Stored for polling: $title at $time');
+      print(' [Add] Stored for polling: $title at $time');
 
       // ALSO schedule using native Android scheduler (PRIMARY METHOD - works in background!)
       try {
@@ -202,13 +209,40 @@ class SimpleNotif {
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime,
         );
-        print('🔔 [Add] Native scheduled: $title at $time');
+        print(' [Add] Native scheduled: $title at $time');
       } catch (scheduleError) {
         print(
-            '⚠️ [Add] Native schedule failed (polling will handle): $scheduleError');
+            ' [Add] Native schedule failed (attempting immediate show): $scheduleError');
+        try {
+          // Fallback: attempt to show immediately so user still sees reminder
+          await _plugin.show(
+            id,
+            title,
+            body,
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                channel,
+                channel,
+                channelDescription: 'Reminder fallback',
+                importance: Importance.max,
+                priority: Priority.high,
+                enableVibration: true,
+                playSound: true,
+              ),
+            ),
+          );
+          print(' [Fallback Show] $title');
+        } catch (fallbackError) {
+          print(' [Fallback Show Error] $fallbackError');
+        }
       }
     } catch (e) {
-      print('❌ [Add] Error: $e');
+      print(' [Add] Error: $e');
+      try {
+        throw e;
+      } catch (st) {
+        print(' [Add Stack] $st');
+      }
     }
   }
 
@@ -216,13 +250,32 @@ class SimpleNotif {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('notif_list');
     await _plugin.cancelAll(); // Cancel all scheduled notifications
-    print('🗑️ [Clear] Cleared all scheduled and stored notifications');
+    print(' [Clear] Cleared all scheduled and stored notifications');
   }
 
   /// Show a notification immediately (useful for testing)
   static Future<void> showNow(
       int id, String title, String body, String channel) async {
     try {
+      // Ensure permission is granted; try to request if not
+      if (!_permissionGranted) {
+        try {
+          final ok = await NotificationPermission.checkAndRequest();
+          _permissionGranted = ok;
+          print(' Permission rechecked before showNow: $_permissionGranted');
+        } catch (permErr) {
+          print(' Permission recheck failed: $permErr');
+        }
+        if (!_permissionGranted) {
+          print(' Notifications not permitted. Consider enabling in app settings.');
+          // Attempt to open app settings so user can enable notifications
+          try {
+            await NotificationPermission.launchAppSettings();
+          } catch (openErr) {
+            print(' Could not open app settings: $openErr');
+          }
+        }
+      }
       await _plugin.show(
         id,
         title,
@@ -240,9 +293,14 @@ class SimpleNotif {
           ),
         ),
       );
-      print('🔔 [SimpleNotif] showNow: $title');
+      print(' [SimpleNotif] showNow: $title');
     } catch (e) {
-      print('❌ [SimpleNotif] showNow error: $e');
+      print(' [SimpleNotif] showNow error: $e');
+      try {
+        throw e;
+      } catch (st) {
+        print(' [showNow Stack] $st');
+      }
     }
   }
 }

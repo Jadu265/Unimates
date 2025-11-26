@@ -43,3 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Additional local caches and IDE files
+.metadata
+android/.gradle/
+.idea/
+.vscode/
+.flutter-plugins-dependencies
+.packages

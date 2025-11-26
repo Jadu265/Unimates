@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../config/theme_provider.dart';
 import '../services/feature_flags.dart';
+import '../services/simple_notif.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -57,6 +58,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: const Text('Configure reminders and alerts'),
                 onTap: () {
                   Navigator.pushNamed(context, '/notification-settings');
+                },
+              ),
+              // Quick test: send a test notification from Settings
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: const Text('Send test notification'),
+                subtitle: const Text('Trigger a local notification now'),
+                onTap: () async {
+                  try {
+                    await SimpleNotif.showNow(
+                        999999, 'Test Notification', 'This is a test', 'test_channel');
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Test notification sent')),
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Send failed: $e')),
+                      );
+                    }
+                  }
                 },
               ),
               if (FeatureFlags.claudeHaikuEnabledGlobal)

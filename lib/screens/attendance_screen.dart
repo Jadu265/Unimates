@@ -107,6 +107,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Attendance Tracker'),
+        actions: [
+          IconButton(
+            tooltip: 'Debug routines',
+            icon: const Icon(Icons.bug_report_outlined),
+            onPressed: _debugShowRoutines,
+          ),
+        ],
       ),
       body: _user == null
           ? const Center(child: Text("Please log in to track attendance."))
@@ -433,6 +440,42 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               ],
             ),
     );
+  }
+
+  Future<void> _debugShowRoutines() async {
+    try {
+      if (_user == null) return;
+      final ref = FirebaseDatabase.instance.ref('routines/${_user!.uid}');
+      final snap = await ref.get();
+      final value = snap.value;
+      // Print to console for logs
+      // ignore: avoid_print
+      print('[Attendance Debug] routines snapshot: $value');
+
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Routines Snapshot'),
+          content: SingleChildScrollView(
+            child: Text(value == null ? 'No data' : value.toString()),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e, st) {
+      // ignore: avoid_print
+      print('[Attendance Debug] Error: $e\n$st');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Debug error: $e')),
+      );
+    }
   }
 
   Future<void> _markAttendance(

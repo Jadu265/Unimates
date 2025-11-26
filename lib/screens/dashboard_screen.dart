@@ -920,8 +920,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final base = (constraints.maxWidth + constraints.maxHeight) / 2;
-            final iconSize = base * 0.42.clamp(0.0, 48.0); // dynamic sizing
-            final textSize = (base * 0.18).clamp(13.0, 16.0);
+            // Slightly smaller icons and text so they fit better inside cards
+            final iconSize = (base * 0.32).clamp(0.0, 40.0).toDouble();
+            final textSize = (base * 0.14).clamp(11.0, 14.0).toDouble();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -930,7 +931,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(icon, color: color, size: iconSize),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Text(
                         label,
                         style: theme.textTheme.labelSmall?.copyWith(
@@ -941,7 +942,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         textAlign: TextAlign.center,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       FutureBuilder<String>(
                         future: _getNextReminderText(type),
                         builder: (context, snapshot) {
@@ -954,10 +955,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               color: color.withOpacity(0.1),
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: Text(
+                              child: Text(
                               text,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 9,
                                 color: color,
                                 fontWeight: FontWeight.w600,
                               ),

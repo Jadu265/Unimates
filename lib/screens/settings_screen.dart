@@ -67,8 +67,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: const Text('Trigger a local notification now'),
                 onTap: () async {
                   try {
-                    await SimpleNotif.showNow(
-                        999999, 'Test Notification', 'This is a test', 'test_channel');
+                    await SimpleNotif.showNow(999999, 'Test Notification',
+                        'This is a test', 'test_channel');
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Test notification sent')),
